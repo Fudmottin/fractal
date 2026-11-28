@@ -8,6 +8,7 @@
 #include <complex>
 #include <cstddef>
 #include <cstdint>
+#include <optional>
 #include <stdexcept>
 #include <utility>
 #include <vector>
@@ -17,6 +18,26 @@ class HistogramGrid {
    HistogramGrid() = delete;
 
    HistogramGrid(int width, int height) { set_size(width, height); }
+
+   HistogramGrid(int width, int height, std::vector<std::uint64_t> counts) {
+      if (width <= 0 || height <= 0) {
+         throw std::invalid_argument("Histogram dimensions must be positive");
+      }
+
+      const auto expected_size =
+         static_cast<std::size_t>(width) * static_cast<std::size_t>(height);
+
+      if (counts.size() != expected_size) {
+         throw std::invalid_argument(
+            "Histogram data size does not match dimensions");
+      }
+
+      counts_ = std::move(counts);
+      width_ = width;
+      height_ = height;
+      x_scale_ = static_cast<double>(width) / 4.0;
+      y_scale_ = static_cast<double>(height) / 4.0;
+   }
 
    inline void set_size(int width, int height) {
       if (width <= 0 || height <= 0) {
@@ -82,6 +103,13 @@ class HistogramGrid {
 
    double x_scale_{0.0};
    double y_scale_{0.0};
+};
+
+class HistogramGridFile {
+ public:
+   HistogramGridFile() = default;
+   static bool write(const std::string& file_name, const HistogramGrid& hist);
+   static std::optional<HistogramGrid> read(const std::string& file_name);
 };
 
 #endif // ORBITALS_HISTOGRAM_GRID_HPP

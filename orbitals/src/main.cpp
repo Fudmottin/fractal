@@ -352,6 +352,25 @@ int main(int argc, char* argv[]) try {
 
    std::cout << "Wrote " << filename << '\n';
 
+   // Roundtrip test of histogram file write/read
+   if (!HistogramGridFile::write("test.hist", histogram)) {
+      throw std::runtime_error("Failed to write histogram");
+   }
+
+   auto restored = HistogramGridFile::read("test.hist");
+
+   if (!restored) {
+      throw std::runtime_error("Failed to read histogram");
+   }
+
+   if (restored->width() != histogram.width() ||
+       restored->height() != histogram.height() ||
+       restored->data() != histogram.data()) {
+      throw std::runtime_error("Histogram round-trip mismatch");
+   }
+
+   std::cout << "Histogram round-trip successful\n";
+
    return EXIT_SUCCESS;
 
 } catch (const std::exception& ex) {
