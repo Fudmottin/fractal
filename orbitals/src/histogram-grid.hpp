@@ -105,10 +105,15 @@ class HistogramGrid {
    double y_scale_{0.0};
 };
 
+enum class Compression : std::uint8_t { none = 0, xz = 1 };
+
 class HistogramGridFile {
  public:
-   HistogramGridFile() = default;
-   static bool write(const std::string& file_name, const HistogramGrid& hist);
+   HistogramGridFile() = delete;
+
+   static bool write(const std::string& file_name, const HistogramGrid& hist,
+                     Compression compression = Compression::none);
+
    static std::optional<HistogramGrid> read(const std::string& file_name);
 };
 

@@ -92,7 +92,8 @@ bool valid_header(
 } // namespace
 
 bool HistogramGridFile::write(const std::string& file_name,
-                              const HistogramGrid& hist) {
+                              const HistogramGrid& hist,
+                              Compression) {
    std::ofstream out{file_name, std::ios::binary};
 
    if (!out) {

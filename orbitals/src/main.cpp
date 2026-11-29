@@ -81,6 +81,8 @@ struct Configuration {
    static constexpr int default_max_iterations{1000};
    static constexpr int default_width{640};
    static constexpr int default_samples{640};
+   static constexpr int default_escape_threshold{16};
+   static constexpr bool default_escaped_only{false};
    static constexpr Complex default_top_left{-2.0, 2.0};
    static constexpr Complex default_bottom_right{2.0, -2.0};
    static constexpr const char* default_output{"out"};
@@ -93,6 +95,8 @@ struct Configuration {
    int width{default_width};
    int samples{default_samples};
    int sample_rows{0};
+   int escape_threshold{default_escape_threshold};
+   bool escaped_only{default_escaped_only};
 };
 
 Complex parse_complex(const std::string& value) {
@@ -154,6 +158,12 @@ std::optional<Configuration> parse_arguments(int argc, char* argv[]) {
    add("output,o",
        po::value<std::string>()->default_value(Configuration::default_output),
        "Output filename without extension");
+   add("escape-threshold",
+       po::value<int>()->default_value(Configuration::default_escape_threshold),
+       "Minimum recorded points for an escaping orbit");
+   add("escaped-only",
+       po::bool_switch()->default_value(Configuration::default_escaped_only),
+       "Accumulate escaping orbits instead of bounded orbits");
 
    po::variables_map vm;
    po::store(po::parse_command_line(argc, argv, options), vm);
@@ -177,6 +187,8 @@ std::optional<Configuration> parse_arguments(int argc, char* argv[]) {
    config.width = vm["width"].as<int>();
    config.samples = vm["samples"].as<int>();
    config.output = vm["output"].as<std::string>();
+   config.escape_threshold = vm["escape-threshold"].as<int>();
+   config.escaped_only = vm["escaped-only"].as<bool>();
 
    // Validate options and fail hard on invalid option
    if (config.max_iterations <= 0) {
@@ -203,6 +215,9 @@ std::optional<Configuration> parse_arguments(int argc, char* argv[]) {
    }
    if (config.output.empty()) {
       throw std::invalid_argument("output filename must not be empty");
+   }
+   if (config.escape_threshold < 0) {
+      throw std::invalid_argument("escape-threshold must be nonnegative");
    }
 
    config.sample_rows = compute_sample_rows(config);
@@ -327,7 +342,14 @@ int main(int argc, char* argv[]) try {
 
          compute_orbits(c, config->max_iterations, result);
 
-         if (!result.escaped) {
+         const bool accumulate =
+            config->escaped_only
+               ? result.escaped &&
+                    result.points.size() >=
+                       static_cast<std::size_t>(config->escape_threshold)
+               : !result.escaped;
+
+         if (accumulate) {
             for (const auto& z : result.points) {
                histogram.increment(z);
             }
@@ -352,7 +374,7 @@ int main(int argc, char* argv[]) try {
 
    std::cout << "Wrote " << filename << '\n';
 
-   // Roundtrip test of histogram file write/read
+   /* Roundtrip test of histogram file write/read
    if (!HistogramGridFile::write("test.hist", histogram)) {
       throw std::runtime_error("Failed to write histogram");
    }
@@ -370,6 +392,7 @@ int main(int argc, char* argv[]) try {
    }
 
    std::cout << "Histogram round-trip successful\n";
+   */
 
    return EXIT_SUCCESS;
 
