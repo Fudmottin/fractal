@@ -321,6 +321,12 @@ int main(int argc, char* argv[]) try {
    }
 
    std::cout << "Beginning computation...\n";
+   std::cout << "Visualization: "
+             << (config->escaped_only ? "Buddhabrot" : "Orbitals") << '\n';
+
+   if (config->escaped_only) {
+      std::cout << "Escape threshold: " << config->escape_threshold << '\n';
+   }
    std::cout << "Maximum iterations: " << config->max_iterations << '\n';
    std::cout << "Top left point: " << config->top_left << '\n';
    std::cout << "Bottom right point: " << config->bottom_right << '\n';
