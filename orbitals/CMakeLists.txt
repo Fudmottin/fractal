@@ -10,6 +10,7 @@ find_package(PNG REQUIRED)
 add_executable(orbitals
    src/main.cpp
    src/histogram-grid.cpp
+   src/color-palette.cpp
 )
 
 target_compile_features(orbitals PRIVATE cxx_std_23)

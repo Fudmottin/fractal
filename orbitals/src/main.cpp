@@ -18,8 +18,10 @@
 #include <sstream>
 #include <stdexcept>
 #include <string>
+#include <type_traits>
 #include <vector>
 
+#include "color-palette.hpp"
 #include "histogram-grid.hpp"
 
 using Complex = std::complex<double>;
@@ -313,6 +315,77 @@ void write_grayscale_png(const std::string& filename, int width, int height,
    std::fclose(fp);
 }
 
+std::vector<ColorRGBA> make_color(const HistogramGrid& histogram,
+                                  std::uint64_t max_count,
+                                  const ColorPalette& palette) {
+   if (palette.size() < 2) {
+      throw std::invalid_argument("Palette must contain at least two colors");
+   }
+
+   const auto& counts = histogram.data();
+
+   std::vector<ColorRGBA> pixels(counts.size(), palette[0]);
+
+   if (max_count == 0) {
+      return pixels;
+   }
+
+   const double scale = static_cast<double>(palette.size() - 1) /
+                        std::log1p(static_cast<double>(max_count));
+
+   for (std::size_t i = 0; i < counts.size(); ++i) {
+      if (counts[i] > 0) {
+         const double intensity =
+            std::log1p(static_cast<double>(counts[i])) * scale;
+
+         const auto index = static_cast<std::size_t>(
+            std::clamp(std::round(intensity), 0.0,
+                       static_cast<double>(palette.size() - 1)));
+
+         pixels[i] = palette[index];
+      }
+   }
+
+   return pixels;
+}
+
+void write_color_png(const std::string& filename, int width, int height,
+                     const std::vector<ColorRGBA>& pixels) {
+   static_assert(sizeof(ColorRGBA) == 4);
+   static_assert(std::is_standard_layout_v<ColorRGBA>);
+   static_assert(offsetof(ColorRGBA, red) == 0);
+   static_assert(offsetof(ColorRGBA, green) == 1);
+   static_assert(offsetof(ColorRGBA, blue) == 2);
+   static_assert(offsetof(ColorRGBA, alpha) == 3);
+
+   if (width <= 0 || height <= 0) {
+      throw std::invalid_argument("PNG dimensions must be positive");
+   }
+
+   const auto w = static_cast<std::size_t>(width);
+   const auto h = static_cast<std::size_t>(height);
+
+   if (pixels.size() / w != h || pixels.size() % w != 0) {
+      throw std::invalid_argument(
+         "Pixel buffer size does not match image dimensions");
+   }
+
+   png_image image{};
+   image.version = PNG_IMAGE_VERSION;
+   image.width = static_cast<png_uint_32>(width);
+   image.height = static_cast<png_uint_32>(height);
+   image.format = PNG_FORMAT_RGBA;
+
+   if (!png_image_write_to_file(&image, filename.c_str(), 0, pixels.data(), 0,
+                                nullptr)) {
+      const std::string error{image.message};
+      png_image_free(&image);
+      throw std::runtime_error("PNG write failed: " + error);
+   }
+
+   png_image_free(&image);
+}
+
 int main(int argc, char* argv[]) try {
    const auto config = parse_arguments(argc, argv);
 
@@ -370,6 +443,19 @@ int main(int argc, char* argv[]) try {
       std::cout << "Maximum histogram count: " << *max_count << '\n';
    }
 
+   // Convert histogram counts to RGBA pixels.
+   const auto palette = make_ironbow(256);
+
+   const auto pixel_data = make_color(histogram, *max_count, palette);
+
+   // Write the PNG file.
+   const std::string filename = config->output + ".png";
+
+   write_color_png(filename, histogram.width(), histogram.height(), pixel_data);
+
+   std::cout << "Wrote " << filename << '\n';
+
+   /*
    auto pixel_data = make_grayscale(histogram, *max_count);
 
    // Make the PNG file
@@ -379,6 +465,7 @@ int main(int argc, char* argv[]) try {
                        pixel_data);
 
    std::cout << "Wrote " << filename << '\n';
+   */
 
    /* Roundtrip test of histogram file write/read
    if (!HistogramGridFile::write("test.hist", histogram)) {
