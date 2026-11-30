@@ -345,7 +345,7 @@ std::vector<ColorRGBA> make_color(const HistogramGrid& histogram,
 
    const auto& counts = histogram.data();
 
-   std::vector<ColorRGBA> pixels(counts.size(), palette[0]);
+   std::vector<ColorRGBA> pixels(counts.size(), {0,0,0,255});
 
    if (max_count == 0) {
       return pixels;
