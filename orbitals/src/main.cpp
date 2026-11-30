@@ -186,7 +186,7 @@ std::optional<Configuration> parse_arguments(int argc, char* argv[]) {
    add("transparent-background",
        po::bool_switch()->default_value(
           Configuration::default_transparent_background),
-       "Make unvisited pixels transparent");
+       "Make unvisited pixels transparent (color mode only)");
 
    po::variables_map vm;
    po::store(po::parse_command_line(argc, argv, options), vm);
