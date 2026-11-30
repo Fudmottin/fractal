@@ -91,6 +91,7 @@ struct Configuration {
    static constexpr const char* default_output{"out"};
    static constexpr const char* default_palette{"ironbow"};
    static constexpr int default_palette_size{256};
+   static constexpr bool default_transparent_background{false};
 
    Complex top_left{default_top_left};
    Complex bottom_right{default_bottom_right};
@@ -105,6 +106,7 @@ struct Configuration {
    int palette_size{default_palette_size};
    bool escaped_only{default_escaped_only};
    bool color_off{default_color_off};
+   bool transparent_background{default_transparent_background};
 };
 
 Complex parse_complex(const std::string& value) {
@@ -181,6 +183,10 @@ std::optional<Configuration> parse_arguments(int argc, char* argv[]) {
    add("palette-size",
        po::value<int>()->default_value(Configuration::default_palette_size),
        "Number of entries in the color palette");
+   add("transparent-background",
+       po::bool_switch()->default_value(
+          Configuration::default_transparent_background),
+       "Make unvisited pixels transparent");
 
    po::variables_map vm;
    po::store(po::parse_command_line(argc, argv, options), vm);
@@ -209,6 +215,7 @@ std::optional<Configuration> parse_arguments(int argc, char* argv[]) {
    config.color_off = vm["color-off"].as<bool>();
    config.palette = vm["palette"].as<std::string>();
    config.palette_size = vm["palette-size"].as<int>();
+   config.transparent_background = vm["transparent-background"].as<bool>();
 
    // Validate options and fail hard on invalid option
    if (config.max_iterations <= 0) {
@@ -338,14 +345,18 @@ void write_grayscale_png(const std::string& filename, int width, int height,
 
 std::vector<ColorRGBA> make_color(const HistogramGrid& histogram,
                                   std::uint64_t max_count,
-                                  const ColorPalette& palette) {
+                                  const ColorPalette& palette,
+                                  bool transparent_background) {
    if (palette.size() < 2) {
       throw std::invalid_argument("Palette must contain at least two colors");
    }
 
    const auto& counts = histogram.data();
 
-   std::vector<ColorRGBA> pixels(counts.size(), {0,0,0,255});
+   const ColorRGBA background =
+      transparent_background ? ColorRGBA{0, 0, 0, 0} : ColorRGBA{0, 0, 0, 255};
+
+   std::vector<ColorRGBA> pixels(counts.size(), background);
 
    if (max_count == 0) {
       return pixels;
@@ -473,7 +484,8 @@ int main(int argc, char* argv[]) try {
    } else {
       const auto palette = make_palette(
          config->palette, static_cast<std::size_t>(config->palette_size));
-      const auto pixel_data = make_color(histogram, *max_count, palette);
+      const auto pixel_data = make_color(histogram, *max_count, palette,
+                                         config->transparent_background);
       write_color_png(filename, histogram.width(), histogram.height(),
                       pixel_data);
    }
