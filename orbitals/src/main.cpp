@@ -89,16 +89,20 @@ struct Configuration {
    static constexpr Complex default_top_left{-2.0, 2.0};
    static constexpr Complex default_bottom_right{2.0, -2.0};
    static constexpr const char* default_output{"out"};
+   static constexpr const char* default_palette{"ironbow"};
+   static constexpr int default_palette_size{256};
 
    Complex top_left{default_top_left};
    Complex bottom_right{default_bottom_right};
 
+   std::string palette{default_palette};
    std::string output{default_output};
    int max_iterations{default_max_iterations};
    int width{default_width};
    int samples{default_samples};
    int sample_rows{0};
    int escape_threshold{default_escape_threshold};
+   int palette_size{default_palette_size};
    bool escaped_only{default_escaped_only};
    bool color_off{default_color_off};
 };
@@ -171,6 +175,12 @@ std::optional<Configuration> parse_arguments(int argc, char* argv[]) {
    add("color-off",
        po::bool_switch()->default_value(Configuration::default_color_off),
        "Use grayscale palette");
+   add("palette,p",
+       po::value<std::string>()->default_value(Configuration::default_palette),
+       "Color palette name (ironbow, viridis, inferno, magma)");
+   add("palette-size",
+       po::value<int>()->default_value(Configuration::default_palette_size),
+       "Number of entries in the color palette");
 
    po::variables_map vm;
    po::store(po::parse_command_line(argc, argv, options), vm);
@@ -197,6 +207,8 @@ std::optional<Configuration> parse_arguments(int argc, char* argv[]) {
    config.escape_threshold = vm["escape-threshold"].as<int>();
    config.escaped_only = vm["escaped-only"].as<bool>();
    config.color_off = vm["color-off"].as<bool>();
+   config.palette = vm["palette"].as<std::string>();
+   config.palette_size = vm["palette-size"].as<int>();
 
    // Validate options and fail hard on invalid option
    if (config.max_iterations <= 0) {
@@ -226,6 +238,9 @@ std::optional<Configuration> parse_arguments(int argc, char* argv[]) {
    }
    if (config.escape_threshold < 0) {
       throw std::invalid_argument("escape-threshold must be nonnegative");
+   }
+   if (config.palette_size < 2) {
+      throw std::invalid_argument("palette-size must be at least 2");
    }
 
    config.sample_rows = compute_sample_rows(config);
@@ -456,7 +471,8 @@ int main(int argc, char* argv[]) try {
       write_grayscale_png(filename, histogram.width(), histogram.height(),
                           pixel_data);
    } else {
-      const auto palette = make_ironbow(256);
+      const auto palette = make_palette(
+         config->palette, static_cast<std::size_t>(config->palette_size));
       const auto pixel_data = make_color(histogram, *max_count, palette);
       write_color_png(filename, histogram.width(), histogram.height(),
                       pixel_data);

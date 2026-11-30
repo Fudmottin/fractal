@@ -9,6 +9,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <stdexcept>
+#include <string_view>
 #include <vector>
 
 struct ColorRGBA {
@@ -20,7 +21,7 @@ struct ColorRGBA {
 
 using ColorPalette = std::vector<ColorRGBA>;
 
-ColorPalette make_ironbow(std::size_t size);
+ColorPalette make_palette(std::string_view name, std::size_t size);
 
 #endif // COLOR_PALETTE_HPP
 
