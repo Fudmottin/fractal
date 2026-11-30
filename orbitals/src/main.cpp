@@ -85,6 +85,7 @@ struct Configuration {
    static constexpr int default_samples{640};
    static constexpr int default_escape_threshold{16};
    static constexpr bool default_escaped_only{false};
+   static constexpr bool default_color_off{false};
    static constexpr Complex default_top_left{-2.0, 2.0};
    static constexpr Complex default_bottom_right{2.0, -2.0};
    static constexpr const char* default_output{"out"};
@@ -99,6 +100,7 @@ struct Configuration {
    int sample_rows{0};
    int escape_threshold{default_escape_threshold};
    bool escaped_only{default_escaped_only};
+   bool color_off{default_color_off};
 };
 
 Complex parse_complex(const std::string& value) {
@@ -166,6 +168,9 @@ std::optional<Configuration> parse_arguments(int argc, char* argv[]) {
    add("escaped-only",
        po::bool_switch()->default_value(Configuration::default_escaped_only),
        "Accumulate escaping orbits instead of bounded orbits");
+   add("color-off",
+       po::bool_switch()->default_value(Configuration::default_color_off),
+       "Use grayscale palette");
 
    po::variables_map vm;
    po::store(po::parse_command_line(argc, argv, options), vm);
@@ -191,6 +196,7 @@ std::optional<Configuration> parse_arguments(int argc, char* argv[]) {
    config.output = vm["output"].as<std::string>();
    config.escape_threshold = vm["escape-threshold"].as<int>();
    config.escaped_only = vm["escaped-only"].as<bool>();
+   config.color_off = vm["color-off"].as<bool>();
 
    // Validate options and fail hard on invalid option
    if (config.max_iterations <= 0) {
@@ -443,29 +449,20 @@ int main(int argc, char* argv[]) try {
       std::cout << "Maximum histogram count: " << *max_count << '\n';
    }
 
-   // Convert histogram counts to RGBA pixels.
-   const auto palette = make_ironbow(256);
-
-   const auto pixel_data = make_color(histogram, *max_count, palette);
-
-   // Write the PNG file.
    const std::string filename = config->output + ".png";
 
-   write_color_png(filename, histogram.width(), histogram.height(), pixel_data);
+   if (config->color_off) {
+      auto pixel_data = make_grayscale(histogram, *max_count);
+      write_grayscale_png(filename, histogram.width(), histogram.height(),
+                          pixel_data);
+   } else {
+      const auto palette = make_ironbow(256);
+      const auto pixel_data = make_color(histogram, *max_count, palette);
+      write_color_png(filename, histogram.width(), histogram.height(),
+                      pixel_data);
+   }
 
    std::cout << "Wrote " << filename << '\n';
-
-   /*
-   auto pixel_data = make_grayscale(histogram, *max_count);
-
-   // Make the PNG file
-   const std::string filename = config->output + ".png";
-
-   write_grayscale_png(filename, histogram.width(), histogram.height(),
-                       pixel_data);
-
-   std::cout << "Wrote " << filename << '\n';
-   */
 
    /* Roundtrip test of histogram file write/read
    if (!HistogramGridFile::write("test.hist", histogram)) {
