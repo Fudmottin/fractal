@@ -25,7 +25,7 @@ struct FileFormat {
    static constexpr std::uint8_t no_compression{0};
 
    static constexpr std::size_t buffer_size{32768};
-   static constexpr std::size_t counter_size{8};
+   static constexpr std::size_t counter_size{4};
 };
 
 void store_be(std::uint8_t* dest, std::uint32_t value, int bytes) {
@@ -92,8 +92,7 @@ bool valid_header(
 } // namespace
 
 bool HistogramGridFile::write(const std::string& file_name,
-                              const HistogramGrid& hist,
-                              Compression) {
+                              const HistogramGrid& hist, Compression) {
    std::ofstream out{file_name, std::ios::binary};
 
    if (!out) {
@@ -121,7 +120,7 @@ bool HistogramGridFile::write(const std::string& file_name,
 
       for (std::size_t i = 0; i < count; ++i) {
          store_be(buffer.data() + i * FileFormat::counter_size,
-                  counts[offset + i], 8);
+                  counts[offset + i], FileFormat::counter_size);
       }
 
       const auto bytes = count * FileFormat::counter_size;
@@ -203,7 +202,8 @@ HistogramGridFile::read(const std::string& file_name) {
 
       for (std::size_t i = 0; i < count; ++i) {
          counts[offset + i] =
-            load_be(buffer.data() + i * FileFormat::counter_size, 8);
+            load_be(buffer.data() + i * FileFormat::counter_size,
+                    FileFormat::counter_size);
       }
 
       offset += count;
