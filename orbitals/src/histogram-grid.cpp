@@ -28,15 +28,15 @@ struct FileFormat {
    static constexpr std::size_t counter_size{8};
 };
 
-void store_be(std::uint8_t* dest, std::uint64_t value, int bytes) {
+void store_be(std::uint8_t* dest, std::uint32_t value, int bytes) {
    for (int i = bytes - 1; i >= 0; --i) {
       dest[i] = static_cast<std::uint8_t>(value & 0xff);
       value >>= 8;
    }
 }
 
-std::uint64_t load_be(const std::uint8_t* src, int bytes) {
-   std::uint64_t value{0};
+std::uint32_t load_be(const std::uint8_t* src, int bytes) {
+   std::uint32_t value{0};
 
    for (int i = 0; i < bytes; ++i) {
       value = (value << 8) | src[i];
@@ -178,11 +178,11 @@ HistogramGridFile::read(const std::string& file_name) {
 
    const auto total = w * h;
 
-   if (total > std::vector<std::uint64_t>{}.max_size()) {
+   if (total > std::vector<std::uint32_t>{}.max_size()) {
       return std::nullopt;
    }
 
-   std::vector<std::uint64_t> counts(total);
+   std::vector<std::uint32_t> counts(total);
 
    constexpr auto counters_per_buffer =
       FileFormat::buffer_size / FileFormat::counter_size;

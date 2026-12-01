@@ -256,7 +256,7 @@ std::optional<Configuration> parse_arguments(int argc, char* argv[]) {
 }
 
 std::vector<std::uint8_t> make_grayscale(const HistogramGrid& histogram,
-                                         std::uint64_t max_count) {
+                                         std::uint32_t max_count) {
    const auto& counts = histogram.data();
    std::vector<std::uint8_t> pixels(counts.size(), 0);
 
@@ -344,7 +344,7 @@ void write_grayscale_png(const std::string& filename, int width, int height,
 }
 
 std::vector<ColorRGBA> make_color(const HistogramGrid& histogram,
-                                  std::uint64_t max_count,
+                                  std::uint32_t max_count,
                                   const ColorPalette& palette,
                                   bool transparent_background) {
    if (palette.size() < 2) {
@@ -492,7 +492,7 @@ int main(int argc, char* argv[]) try {
 
    std::cout << "Wrote " << filename << '\n';
 
-   /* Roundtrip test of histogram file write/read
+   // Roundtrip test of histogram file write/read
    if (!HistogramGridFile::write("test.hist", histogram)) {
       throw std::runtime_error("Failed to write histogram");
    }
@@ -510,7 +510,6 @@ int main(int argc, char* argv[]) try {
    }
 
    std::cout << "Histogram round-trip successful\n";
-   */
 
    return EXIT_SUCCESS;
 

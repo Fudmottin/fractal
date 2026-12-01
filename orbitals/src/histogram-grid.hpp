@@ -19,7 +19,7 @@ class HistogramGrid {
 
    HistogramGrid(int width, int height) { set_size(width, height); }
 
-   HistogramGrid(int width, int height, std::vector<std::uint64_t> counts) {
+   HistogramGrid(int width, int height, std::vector<std::uint32_t> counts) {
       if (width <= 0 || height <= 0) {
          throw std::invalid_argument("Histogram dimensions must be positive");
       }
@@ -44,7 +44,7 @@ class HistogramGrid {
          throw std::invalid_argument("Histogram dimensions must be positive");
       }
 
-      std::vector<std::uint64_t> new_counts(
+      std::vector<std::uint32_t> new_counts(
          static_cast<std::size_t>(width) * static_cast<std::size_t>(height), 0);
 
       counts_ = std::move(new_counts);
@@ -91,12 +91,12 @@ class HistogramGrid {
 
    inline int height() const noexcept { return height_; }
 
-   inline const std::vector<std::uint64_t>& data() const noexcept {
+   inline const std::vector<std::uint32_t>& data() const noexcept {
       return counts_;
    }
 
  private:
-   std::vector<std::uint64_t> counts_;
+   std::vector<std::uint32_t> counts_;
 
    int width_{0};
    int height_{0};
