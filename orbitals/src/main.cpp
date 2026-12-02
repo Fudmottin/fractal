@@ -19,6 +19,7 @@
 #include <stdexcept>
 #include <string>
 #include <type_traits>
+#include <utility>
 #include <vector>
 
 #include "color-palette.hpp"
@@ -98,6 +99,8 @@ struct Configuration {
 
    std::string palette{default_palette};
    std::string output{default_output};
+   std::optional<std::string> input;
+   std::optional<std::string> save_histogram;
    int max_iterations{default_max_iterations};
    int width{default_width};
    int samples{default_samples};
@@ -168,6 +171,10 @@ std::optional<Configuration> parse_arguments(int argc, char* argv[]) {
    add("output,o",
        po::value<std::string>()->default_value(Configuration::default_output),
        "Output filename without extension");
+   add("input", po::value<std::string>(),
+       "Load histogram from file instead of computing");
+   add("save-histogram", po::value<std::string>(),
+       "Save computed histogram to file");
    add("escape-threshold",
        po::value<int>()->default_value(Configuration::default_escape_threshold),
        "Minimum recorded points for an escaping orbit");
@@ -216,6 +223,12 @@ std::optional<Configuration> parse_arguments(int argc, char* argv[]) {
    config.palette = vm["palette"].as<std::string>();
    config.palette_size = vm["palette-size"].as<int>();
    config.transparent_background = vm["transparent-background"].as<bool>();
+   if (vm.count("input") != 0) {
+      config.input = vm["input"].as<std::string>();
+   }
+   if (vm.count("save-histogram") != 0) {
+      config.save_histogram = vm["save-histogram"].as<std::string>();
+   }
 
    // Validate options and fail hard on invalid option
    if (config.max_iterations <= 0) {
@@ -248,6 +261,16 @@ std::optional<Configuration> parse_arguments(int argc, char* argv[]) {
    }
    if (config.palette_size < 2) {
       throw std::invalid_argument("palette-size must be at least 2");
+   }
+   if (config.input && config.input->empty()) {
+      throw std::invalid_argument("input filename must not be empty");
+   }
+   if (config.save_histogram && config.save_histogram->empty()) {
+      throw std::invalid_argument("save-histogram filename must not be empty");
+   }
+   if (config.input && config.save_histogram) {
+      throw std::invalid_argument(
+         "--input and --save-histogram cannot be combined");
    }
 
    config.sample_rows = compute_sample_rows(config);
@@ -418,46 +441,41 @@ void write_color_png(const std::string& filename, int width, int height,
    png_image_free(&image);
 }
 
-int main(int argc, char* argv[]) try {
-   const auto config = parse_arguments(argc, argv);
-
-   if (!config) {
-      return EXIT_SUCCESS;
-   }
-
+HistogramGrid compute_histogram(const Configuration& config) {
    std::cout << "Beginning computation...\n";
    std::cout << "Visualization: "
-             << (config->escaped_only ? "Buddhabrot" : "Orbitals") << '\n';
+             << (config.escaped_only ? "Buddhabrot" : "Orbitals") << '\n';
 
-   if (config->escaped_only) {
-      std::cout << "Escape threshold: " << config->escape_threshold << '\n';
+   if (config.escaped_only) {
+      std::cout << "Escape threshold: " << config.escape_threshold << '\n';
    }
-   std::cout << "Maximum iterations: " << config->max_iterations << '\n';
-   std::cout << "Top left point: " << config->top_left << '\n';
-   std::cout << "Bottom right point: " << config->bottom_right << '\n';
-   std::cout << "Image dimensions: " << config->width << " x " << config->width
+
+   std::cout << "Maximum iterations: " << config.max_iterations << '\n';
+   std::cout << "Top left point: " << config.top_left << '\n';
+   std::cout << "Bottom right point: " << config.bottom_right << '\n';
+   std::cout << "Image dimensions: " << config.width << " x " << config.width
              << '\n';
-   std::cout << "Sampling dimensions: " << config->samples << " x "
-             << config->sample_rows << '\n';
+   std::cout << "Sampling dimensions: " << config.samples << " x "
+             << config.sample_rows << '\n';
 
    OrbitalResult result;
 
-   const CoordinateGrid sampling{config->top_left, config->bottom_right,
-                                 config->samples, config->sample_rows};
+   const CoordinateGrid sampling{config.top_left, config.bottom_right,
+                                 config.samples, config.sample_rows};
 
-   HistogramGrid histogram{config->width, config->width};
+   HistogramGrid histogram{config.width, config.width};
 
    for (double imag : sampling.imag) {
       for (double real : sampling.real) {
          const Complex c{real, imag};
 
-         compute_orbits(c, config->max_iterations, result);
+         compute_orbits(c, config.max_iterations, result);
 
          const bool accumulate =
-            config->escaped_only
+            config.escaped_only
                ? result.escaped &&
                     result.points.size() >=
-                       static_cast<std::size_t>(config->escape_threshold)
+                       static_cast<std::size_t>(config.escape_threshold)
                : !result.escaped;
 
          if (accumulate) {
@@ -468,48 +486,71 @@ int main(int argc, char* argv[]) try {
       }
    }
 
+   return histogram;
+}
+
+int main(int argc, char* argv[]) try {
+   const auto config = parse_arguments(argc, argv);
+
+   if (!config) {
+      return EXIT_SUCCESS;
+   }
+
+   HistogramGrid histogram = [&]() -> HistogramGrid {
+      if (config->input) {
+         std::cout << "Reading histogram: " << *config->input << '\n';
+
+         auto loaded = HistogramGridFile::read(*config->input);
+
+         if (!loaded) {
+            throw std::runtime_error("Failed to read histogram: " +
+                                     *config->input);
+         }
+
+         return std::move(*loaded);
+      }
+
+      auto computed = compute_histogram(*config);
+
+      if (config->save_histogram) {
+         if (!HistogramGridFile::write(*config->save_histogram, computed)) {
+            throw std::runtime_error("Failed to write histogram: " +
+                                     *config->save_histogram);
+         }
+
+         std::cout << "Wrote histogram: " << *config->save_histogram << '\n';
+      }
+
+      return computed;
+   }();
+
    const auto& counts = histogram.data();
    const auto max_count = std::max_element(counts.begin(), counts.end());
 
-   if (max_count != counts.end()) {
-      std::cout << "Maximum histogram count: " << *max_count << '\n';
-   }
+   // A valid HistogramGrid always contains at least one counter.
+   std::cout << "Image dimensions: " << histogram.width() << " x "
+             << histogram.height() << '\n';
+   std::cout << "Maximum histogram count: " << *max_count << '\n';
 
    const std::string filename = config->output + ".png";
 
    if (config->color_off) {
-      auto pixel_data = make_grayscale(histogram, *max_count);
+      const auto pixel_data = make_grayscale(histogram, *max_count);
+
       write_grayscale_png(filename, histogram.width(), histogram.height(),
                           pixel_data);
    } else {
       const auto palette = make_palette(
          config->palette, static_cast<std::size_t>(config->palette_size));
+
       const auto pixel_data = make_color(histogram, *max_count, palette,
                                          config->transparent_background);
+
       write_color_png(filename, histogram.width(), histogram.height(),
                       pixel_data);
    }
 
    std::cout << "Wrote " << filename << '\n';
-
-   // Roundtrip test of histogram file write/read
-   if (!HistogramGridFile::write("test.hist", histogram)) {
-      throw std::runtime_error("Failed to write histogram");
-   }
-
-   auto restored = HistogramGridFile::read("test.hist");
-
-   if (!restored) {
-      throw std::runtime_error("Failed to read histogram");
-   }
-
-   if (restored->width() != histogram.width() ||
-       restored->height() != histogram.height() ||
-       restored->data() != histogram.data()) {
-      throw std::runtime_error("Histogram round-trip mismatch");
-   }
-
-   std::cout << "Histogram round-trip successful\n";
 
    return EXIT_SUCCESS;
 
