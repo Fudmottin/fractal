@@ -513,7 +513,8 @@ int main(int argc, char* argv[]) try {
       auto computed = compute_histogram(*config);
 
       if (config->save_histogram) {
-         if (!HistogramGridFile::write(*config->save_histogram, computed)) {
+         if (!HistogramGridFile::write(*config->save_histogram, computed,
+                                       Compression::xz)) {
             throw std::runtime_error("Failed to write histogram: " +
                                      *config->save_histogram);
          }
