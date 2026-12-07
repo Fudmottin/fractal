@@ -112,7 +112,7 @@ class HistogramGridFile {
    HistogramGridFile() = delete;
 
    static bool write(const std::string& file_name, const HistogramGrid& hist,
-                     Compression compression = Compression::none);
+                     Compression compression = Compression::xz);
 
    static std::optional<HistogramGrid> read(const std::string& file_name);
 };

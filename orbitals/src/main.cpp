@@ -93,6 +93,7 @@ struct Configuration {
    static constexpr const char* default_palette{"ironbow"};
    static constexpr int default_palette_size{256};
    static constexpr bool default_transparent_background{false};
+   static constexpr const char* default_compression{"xz"};
 
    Complex top_left{default_top_left};
    Complex bottom_right{default_bottom_right};
@@ -101,6 +102,7 @@ struct Configuration {
    std::string output{default_output};
    std::optional<std::string> input;
    std::optional<std::string> save_histogram;
+   std::string compression{default_compression};
    int max_iterations{default_max_iterations};
    int width{default_width};
    int samples{default_samples};
@@ -194,6 +196,10 @@ std::optional<Configuration> parse_arguments(int argc, char* argv[]) {
        po::bool_switch()->default_value(
           Configuration::default_transparent_background),
        "Make unvisited pixels transparent (color mode only)");
+   add("compression",
+       po::value<std::string>()->default_value(
+          Configuration::default_compression),
+       "Histogram compression method (none, xz)");
 
    po::variables_map vm;
    po::store(po::parse_command_line(argc, argv, options), vm);
@@ -223,6 +229,8 @@ std::optional<Configuration> parse_arguments(int argc, char* argv[]) {
    config.palette = vm["palette"].as<std::string>();
    config.palette_size = vm["palette-size"].as<int>();
    config.transparent_background = vm["transparent-background"].as<bool>();
+   config.compression = vm["compression"].as<std::string>();
+
    if (vm.count("input") != 0) {
       config.input = vm["input"].as<std::string>();
    }
@@ -271,6 +279,9 @@ std::optional<Configuration> parse_arguments(int argc, char* argv[]) {
    if (config.input && config.save_histogram) {
       throw std::invalid_argument(
          "--input and --save-histogram cannot be combined");
+   }
+   if (config.compression != "none" && config.compression != "xz") {
+      throw std::invalid_argument("compression must be 'none' or 'xz'");
    }
 
    config.sample_rows = compute_sample_rows(config);
@@ -513,8 +524,11 @@ int main(int argc, char* argv[]) try {
       auto computed = compute_histogram(*config);
 
       if (config->save_histogram) {
+         const Compression compression =
+            config->compression == "xz" ? Compression::xz : Compression::none;
+
          if (!HistogramGridFile::write(*config->save_histogram, computed,
-                                       Compression::xz)) {
+                                       compression)) {
             throw std::runtime_error("Failed to write histogram: " +
                                      *config->save_histogram);
          }
