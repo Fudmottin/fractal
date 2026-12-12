@@ -80,6 +80,30 @@ inline void compute_orbits(Complex c, int max_iterations,
    }
 }
 
+std::vector<OrbitalResult> compute_orbital_results(const CoordinateGrid& grid,
+                                                   int max_iterations) {
+   std::vector<OrbitalResult> results;
+
+   results.reserve(grid.imag.size() * grid.real.size());
+   for (double imag : grid.imag) {
+      for (double real : grid.real) {
+         auto& result = results.emplace_back();
+         const Complex c{real, imag};
+
+         compute_orbits(c, max_iterations, result);
+         result.points.shrink_to_fit();
+      }
+   }
+
+   return results;
+}
+
+struct VisualizationType {
+   static constexpr const char* Dual{"dual"};
+   static constexpr const char* Orbitals{"orbitals"};
+   static constexpr const char* Buddhabrot{"buddhabrot"};
+};
+
 struct Configuration {
    static constexpr int default_max_iterations{1000};
    static constexpr int default_width{640};
@@ -94,6 +118,8 @@ struct Configuration {
    static constexpr int default_palette_size{256};
    static constexpr bool default_transparent_background{false};
    static constexpr const char* default_compression{"xz"};
+   static constexpr const char* default_visualization{
+      VisualizationType::Orbitals};
 
    Complex top_left{default_top_left};
    Complex bottom_right{default_bottom_right};
@@ -103,6 +129,7 @@ struct Configuration {
    std::optional<std::string> input;
    std::optional<std::string> save_histogram;
    std::string compression{default_compression};
+   std::string visualization{default_visualization};
    int max_iterations{default_max_iterations};
    int width{default_width};
    int samples{default_samples};
@@ -200,6 +227,10 @@ std::optional<Configuration> parse_arguments(int argc, char* argv[]) {
        po::value<std::string>()->default_value(
           Configuration::default_compression),
        "Histogram compression method (none, xz)");
+   add("visualization",
+       po::value<std::string>()->default_value(
+          Configuration::default_visualization),
+       "Visualization (orbitals, buddhabrot, dual)");
 
    po::variables_map vm;
    po::store(po::parse_command_line(argc, argv, options), vm);
@@ -230,6 +261,7 @@ std::optional<Configuration> parse_arguments(int argc, char* argv[]) {
    config.palette_size = vm["palette-size"].as<int>();
    config.transparent_background = vm["transparent-background"].as<bool>();
    config.compression = vm["compression"].as<std::string>();
+   config.visualization = vm["visualization"].as<std::string>();
 
    if (vm.count("input") != 0) {
       config.input = vm["input"].as<std::string>();
@@ -282,6 +314,18 @@ std::optional<Configuration> parse_arguments(int argc, char* argv[]) {
    }
    if (config.compression != "none" && config.compression != "xz") {
       throw std::invalid_argument("compression must be 'none' or 'xz'");
+   }
+   if (config.escaped_only) {
+      config.visualization = "buddhabrot";
+   }
+   if (config.visualization != VisualizationType::Orbitals &&
+       config.visualization != VisualizationType::Buddhabrot &&
+       config.visualization != VisualizationType::Dual) {
+      throw std::invalid_argument(
+         "visualization must be 'orbitals', 'buddhabrot', or 'dual'");
+   }
+   if (config.visualization == VisualizationType::Buddhabrot) {
+      config.escaped_only = true;
    }
 
    config.sample_rows = compute_sample_rows(config);
@@ -452,52 +496,78 @@ void write_color_png(const std::string& filename, int width, int height,
    png_image_free(&image);
 }
 
-HistogramGrid compute_histogram(const Configuration& config) {
-   std::cout << "Beginning computation...\n";
-   std::cout << "Visualization: "
-             << (config.escaped_only ? "Buddhabrot" : "Orbitals") << '\n';
+HistogramGrid read_histogram_file(const std::string& file) {
+   std::cout << "Reading histogram: " << file << '\n';
 
-   if (config.escaped_only) {
-      std::cout << "Escape threshold: " << config.escape_threshold << '\n';
+   auto loaded = HistogramGridFile::read(file);
+
+   if (!loaded) {
+      throw std::runtime_error("Failed to read histogram: " + file);
    }
 
-   std::cout << "Maximum iterations: " << config.max_iterations << '\n';
-   std::cout << "Top left point: " << config.top_left << '\n';
-   std::cout << "Bottom right point: " << config.bottom_right << '\n';
-   std::cout << "Image dimensions: " << config.width << " x " << config.width
-             << '\n';
-   std::cout << "Sampling dimensions: " << config.samples << " x "
-             << config.sample_rows << '\n';
+   return std::move(*loaded);
+}
 
-   OrbitalResult result;
+HistogramGrid
+make_orbitals_histogram(int width, const std::vector<OrbitalResult>& results) {
+   HistogramGrid histogram{width, width};
 
-   const CoordinateGrid sampling{config.top_left, config.bottom_right,
-                                 config.samples, config.sample_rows};
-
-   HistogramGrid histogram{config.width, config.width};
-
-   for (double imag : sampling.imag) {
-      for (double real : sampling.real) {
-         const Complex c{real, imag};
-
-         compute_orbits(c, config.max_iterations, result);
-
-         const bool accumulate =
-            config.escaped_only
-               ? result.escaped &&
-                    result.points.size() >=
-                       static_cast<std::size_t>(config.escape_threshold)
-               : !result.escaped;
-
-         if (accumulate) {
-            for (const auto& z : result.points) {
-               histogram.increment(z);
-            }
+   for (const auto& result : results) {
+      if (!result.escaped) {
+         for (const auto& z : result.points) {
+            histogram.increment(z);
          }
       }
    }
 
    return histogram;
+}
+
+HistogramGrid
+make_buddhabrot_histogram(int width, int escape_threshold,
+                          const std::vector<OrbitalResult>& results) {
+   HistogramGrid histogram{width, width};
+
+   for (const auto& result : results) {
+      if (result.escaped &&
+          result.points.size() >= static_cast<std::size_t>(escape_threshold)) {
+         for (const auto& z : result.points) {
+            histogram.increment(z);
+         }
+      }
+   }
+
+   return histogram;
+}
+
+void write_histogram_to_png_file(const Configuration& config,
+                                 const std::string& file_name_suffix,
+                                 const HistogramGrid& histogram) {
+   const auto& counts = histogram.data();
+   const auto max_count = std::max_element(counts.begin(), counts.end());
+   const std::string filename = config.output + file_name_suffix;
+
+   std::cout << "Image dimensions: " << histogram.width() << " x "
+             << histogram.height() << '\n';
+   std::cout << "Maximum histogram count: " << *max_count << '\n';
+
+   if (config.color_off) {
+      const auto pixel_data = make_grayscale(histogram, *max_count);
+
+      write_grayscale_png(filename, histogram.width(), histogram.height(),
+                          pixel_data);
+   } else {
+      const auto palette = make_palette(
+         config.palette, static_cast<std::size_t>(config.palette_size));
+
+      const auto pixel_data = make_color(histogram, *max_count, palette,
+                                         config.transparent_background);
+
+      write_color_png(filename, histogram.width(), histogram.height(),
+                      pixel_data);
+   }
+
+   std::cout << "Wrote " << filename << '\n';
 }
 
 int main(int argc, char* argv[]) try {
@@ -507,27 +577,44 @@ int main(int argc, char* argv[]) try {
       return EXIT_SUCCESS;
    }
 
-   HistogramGrid histogram = [&]() -> HistogramGrid {
-      if (config->input) {
-         std::cout << "Reading histogram: " << *config->input << '\n';
+   if (config->input) {
+      const auto histogram = read_histogram_file(config->input.value());
+      write_histogram_to_png_file(*config, ".png", histogram);
+      return EXIT_SUCCESS;
+   }
 
-         auto loaded = HistogramGridFile::read(*config->input);
+   std::cout << "Beginning computation...\n";
+   std::cout << "Visualization: " + config->visualization << '\n';
 
-         if (!loaded) {
-            throw std::runtime_error("Failed to read histogram: " +
-                                     *config->input);
-         }
+   if (config->escaped_only) {
+      std::cout << "Escape threshold: " << config->escape_threshold << '\n';
+   }
 
-         return std::move(*loaded);
-      }
+   std::cout << "Maximum iterations: " << config->max_iterations << '\n';
+   std::cout << "Top left point: " << config->top_left << '\n';
+   std::cout << "Bottom right point: " << config->bottom_right << '\n';
+   std::cout << "Image dimensions: " << config->width << " x " << config->width
+             << '\n';
+   std::cout << "Sampling dimensions: " << config->samples << " x "
+             << config->sample_rows << '\n';
 
-      auto computed = compute_histogram(*config);
+   const CoordinateGrid sampling{config->top_left, config->bottom_right,
+                                 config->samples, config->sample_rows};
+   const auto orbital_results =
+      compute_orbital_results(sampling, config->max_iterations);
+
+   if (config->visualization == VisualizationType::Orbitals ||
+       config->visualization == VisualizationType::Dual) {
+      const auto histogram =
+         make_orbitals_histogram(config->width, orbital_results);
 
       if (config->save_histogram) {
+         const std::string histogram_file{*config->save_histogram +
+                                          "-orbitals.hist"};
          const Compression compression =
             config->compression == "xz" ? Compression::xz : Compression::none;
 
-         if (!HistogramGridFile::write(*config->save_histogram, computed,
+         if (!HistogramGridFile::write(histogram_file, histogram,
                                        compression)) {
             throw std::runtime_error("Failed to write histogram: " +
                                      *config->save_histogram);
@@ -536,36 +623,31 @@ int main(int argc, char* argv[]) try {
          std::cout << "Wrote histogram: " << *config->save_histogram << '\n';
       }
 
-      return computed;
-   }();
-
-   const auto& counts = histogram.data();
-   const auto max_count = std::max_element(counts.begin(), counts.end());
-
-   // A valid HistogramGrid always contains at least one counter.
-   std::cout << "Image dimensions: " << histogram.width() << " x "
-             << histogram.height() << '\n';
-   std::cout << "Maximum histogram count: " << *max_count << '\n';
-
-   const std::string filename = config->output + ".png";
-
-   if (config->color_off) {
-      const auto pixel_data = make_grayscale(histogram, *max_count);
-
-      write_grayscale_png(filename, histogram.width(), histogram.height(),
-                          pixel_data);
-   } else {
-      const auto palette = make_palette(
-         config->palette, static_cast<std::size_t>(config->palette_size));
-
-      const auto pixel_data = make_color(histogram, *max_count, palette,
-                                         config->transparent_background);
-
-      write_color_png(filename, histogram.width(), histogram.height(),
-                      pixel_data);
+      write_histogram_to_png_file(*config, "-orbitals.png", histogram);
    }
 
-   std::cout << "Wrote " << filename << '\n';
+   if (config->visualization == VisualizationType::Buddhabrot ||
+       config->visualization == VisualizationType::Dual) {
+      const auto histogram = make_buddhabrot_histogram(
+         config->width, config->escape_threshold, orbital_results);
+
+      if (config->save_histogram) {
+         const std::string histogram_file{*config->save_histogram +
+                                          "-buddhabrot.hist"};
+         const Compression compression =
+            config->compression == "xz" ? Compression::xz : Compression::none;
+
+         if (!HistogramGridFile::write(histogram_file, histogram,
+                                       compression)) {
+            throw std::runtime_error("Failed to write histogram: " +
+                                     *config->save_histogram);
+         }
+
+         std::cout << "Wrote histogram: " << *config->save_histogram << '\n';
+      }
+
+      write_histogram_to_png_file(*config, "-buddhabrot.png", histogram);
+   }
 
    return EXIT_SUCCESS;
 
