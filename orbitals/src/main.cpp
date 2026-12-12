@@ -80,24 +80,6 @@ inline void compute_orbits(Complex c, int max_iterations,
    }
 }
 
-std::vector<OrbitalResult> compute_orbital_results(const CoordinateGrid& grid,
-                                                   int max_iterations) {
-   std::vector<OrbitalResult> results;
-
-   results.reserve(grid.imag.size() * grid.real.size());
-   for (double imag : grid.imag) {
-      for (double real : grid.real) {
-         auto& result = results.emplace_back();
-         const Complex c{real, imag};
-
-         compute_orbits(c, max_iterations, result);
-         result.points.shrink_to_fit();
-      }
-   }
-
-   return results;
-}
-
 struct VisualizationType {
    static constexpr const char* Dual{"dual"};
    static constexpr const char* Orbitals{"orbitals"};
@@ -496,36 +478,54 @@ HistogramGrid read_histogram_file(const std::string& file) {
    return std::move(*loaded);
 }
 
-HistogramGrid
-make_orbitals_histogram(int width, const std::vector<OrbitalResult>& results) {
-   HistogramGrid histogram{width, width};
+struct HistogramOutputs {
+   std::optional<HistogramGrid> orbitals;
+   std::optional<HistogramGrid> buddhabrot;
+};
 
-   for (const auto& result : results) {
-      if (!result.escaped) {
-         for (const auto& z : result.points) {
-            histogram.increment(z);
+HistogramOutputs compute_histograms(const Configuration& config) {
+   HistogramOutputs outputs;
+
+   if (config.visualization != VisualizationType::Buddhabrot) {
+      outputs.orbitals.emplace(config.width, config.width);
+   }
+
+   if (config.visualization != VisualizationType::Orbitals) {
+      outputs.buddhabrot.emplace(config.width, config.width);
+   }
+
+   const CoordinateGrid sampling{config.top_left, config.bottom_right,
+                                 config.samples, config.sample_rows};
+
+   OrbitalResult result;
+
+   for (double imag : sampling.imag) {
+      for (double real : sampling.real) {
+         const Complex c{real, imag};
+
+         compute_orbits(c, config.max_iterations, result);
+
+         HistogramGrid* destination = nullptr;
+
+         if (result.escaped) {
+            if (outputs.buddhabrot &&
+                result.points.size() >=
+                   static_cast<std::size_t>(config.escape_threshold)) {
+               destination = &*outputs.buddhabrot;
+            }
+         } else if (outputs.orbitals) {
+            destination = &*outputs.orbitals;
+         }
+
+         if (destination != nullptr) {
+            for (const auto& z : result.points) {
+               destination->increment(z);
+            }
          }
       }
    }
 
-   return histogram;
-}
-
-HistogramGrid
-make_buddhabrot_histogram(int width, int escape_threshold,
-                          const std::vector<OrbitalResult>& results) {
-   HistogramGrid histogram{width, width};
-
-   for (const auto& result : results) {
-      if (result.escaped &&
-          result.points.size() >= static_cast<std::size_t>(escape_threshold)) {
-         for (const auto& z : result.points) {
-            histogram.increment(z);
-         }
-      }
-   }
-
-   return histogram;
+   return outputs;
 }
 
 void write_histogram_to_png_file(const Configuration& config,
@@ -558,6 +558,24 @@ void write_histogram_to_png_file(const Configuration& config,
    std::cout << "Wrote " << filename << '\n';
 }
 
+void save_histogram(const Configuration& config, const std::string& suffix,
+                    const HistogramGrid& histogram) {
+   if (!config.save_histogram) {
+      return;
+   }
+
+   const std::string filename = *config.save_histogram + suffix + ".hist";
+
+   const Compression compression =
+      config.compression == "xz" ? Compression::xz : Compression::none;
+
+   if (!HistogramGridFile::write(filename, histogram, compression)) {
+      throw std::runtime_error("Failed to write histogram: " + filename);
+   }
+
+   std::cout << "Wrote histogram: " << filename << '\n';
+}
+
 int main(int argc, char* argv[]) try {
    const auto config = parse_arguments(argc, argv);
 
@@ -586,55 +604,20 @@ int main(int argc, char* argv[]) try {
    std::cout << "Sampling dimensions: " << config->samples << " x "
              << config->sample_rows << '\n';
 
-   const CoordinateGrid sampling{config->top_left, config->bottom_right,
-                                 config->samples, config->sample_rows};
-   const auto orbital_results =
-      compute_orbital_results(sampling, config->max_iterations);
+   const auto histograms = compute_histograms(*config);
 
-   if (config->visualization == VisualizationType::Orbitals ||
-       config->visualization == VisualizationType::Dual) {
-      const auto histogram =
-         make_orbitals_histogram(config->width, orbital_results);
+   if (histograms.orbitals) {
+      save_histogram(*config, "-orbitals", *histograms.orbitals);
 
-      if (config->save_histogram) {
-         const std::string histogram_file{*config->save_histogram +
-                                          "-orbitals.hist"};
-         const Compression compression =
-            config->compression == "xz" ? Compression::xz : Compression::none;
-
-         if (!HistogramGridFile::write(histogram_file, histogram,
-                                       compression)) {
-            throw std::runtime_error("Failed to write histogram: " +
-                                     *config->save_histogram);
-         }
-
-         std::cout << "Wrote histogram: " << histogram_file << '\n';
-      }
-
-      write_histogram_to_png_file(*config, "-orbitals.png", histogram);
+      write_histogram_to_png_file(*config, "-orbitals.png",
+                                  *histograms.orbitals);
    }
 
-   if (config->visualization == VisualizationType::Buddhabrot ||
-       config->visualization == VisualizationType::Dual) {
-      const auto histogram = make_buddhabrot_histogram(
-         config->width, config->escape_threshold, orbital_results);
+   if (histograms.buddhabrot) {
+      save_histogram(*config, "-buddhabrot", *histograms.buddhabrot);
 
-      if (config->save_histogram) {
-         const std::string histogram_file{*config->save_histogram +
-                                          "-buddhabrot.hist"};
-         const Compression compression =
-            config->compression == "xz" ? Compression::xz : Compression::none;
-
-         if (!HistogramGridFile::write(histogram_file, histogram,
-                                       compression)) {
-            throw std::runtime_error("Failed to write histogram: " +
-                                     *config->save_histogram);
-         }
-
-         std::cout << "Wrote histogram: " << histogram_file << '\n';
-      }
-
-      write_histogram_to_png_file(*config, "-buddhabrot.png", histogram);
+      write_histogram_to_png_file(*config, "-buddhabrot.png",
+                                  *histograms.buddhabrot);
    }
 
    return EXIT_SUCCESS;
