@@ -109,7 +109,6 @@ struct Configuration {
    static constexpr int default_width{640};
    static constexpr int default_samples{640};
    static constexpr int default_escape_threshold{16};
-   static constexpr bool default_escaped_only{false};
    static constexpr bool default_color_off{false};
    static constexpr Complex default_top_left{-2.0, 2.0};
    static constexpr Complex default_bottom_right{2.0, -2.0};
@@ -136,7 +135,6 @@ struct Configuration {
    int sample_rows{0};
    int escape_threshold{default_escape_threshold};
    int palette_size{default_palette_size};
-   bool escaped_only{default_escaped_only};
    bool color_off{default_color_off};
    bool transparent_background{default_transparent_background};
 };
@@ -207,9 +205,6 @@ std::optional<Configuration> parse_arguments(int argc, char* argv[]) {
    add("escape-threshold",
        po::value<int>()->default_value(Configuration::default_escape_threshold),
        "Minimum recorded points for an escaping orbit");
-   add("escaped-only",
-       po::bool_switch()->default_value(Configuration::default_escaped_only),
-       "Accumulate escaping orbits instead of bounded orbits");
    add("color-off",
        po::bool_switch()->default_value(Configuration::default_color_off),
        "Use grayscale palette");
@@ -255,7 +250,6 @@ std::optional<Configuration> parse_arguments(int argc, char* argv[]) {
    config.samples = vm["samples"].as<int>();
    config.output = vm["output"].as<std::string>();
    config.escape_threshold = vm["escape-threshold"].as<int>();
-   config.escaped_only = vm["escaped-only"].as<bool>();
    config.color_off = vm["color-off"].as<bool>();
    config.palette = vm["palette"].as<std::string>();
    config.palette_size = vm["palette-size"].as<int>();
@@ -315,17 +309,11 @@ std::optional<Configuration> parse_arguments(int argc, char* argv[]) {
    if (config.compression != "none" && config.compression != "xz") {
       throw std::invalid_argument("compression must be 'none' or 'xz'");
    }
-   if (config.escaped_only) {
-      config.visualization = "buddhabrot";
-   }
    if (config.visualization != VisualizationType::Orbitals &&
        config.visualization != VisualizationType::Buddhabrot &&
        config.visualization != VisualizationType::Dual) {
       throw std::invalid_argument(
          "visualization must be 'orbitals', 'buddhabrot', or 'dual'");
-   }
-   if (config.visualization == VisualizationType::Buddhabrot) {
-      config.escaped_only = true;
    }
 
    config.sample_rows = compute_sample_rows(config);
@@ -586,7 +574,7 @@ int main(int argc, char* argv[]) try {
    std::cout << "Beginning computation...\n";
    std::cout << "Visualization: " + config->visualization << '\n';
 
-   if (config->escaped_only) {
+   if (config->visualization != VisualizationType::Orbitals) {
       std::cout << "Escape threshold: " << config->escape_threshold << '\n';
    }
 
@@ -620,7 +608,7 @@ int main(int argc, char* argv[]) try {
                                      *config->save_histogram);
          }
 
-         std::cout << "Wrote histogram: " << *config->save_histogram << '\n';
+         std::cout << "Wrote histogram: " << histogram_file << '\n';
       }
 
       write_histogram_to_png_file(*config, "-orbitals.png", histogram);
@@ -643,7 +631,7 @@ int main(int argc, char* argv[]) try {
                                      *config->save_histogram);
          }
 
-         std::cout << "Wrote histogram: " << *config->save_histogram << '\n';
+         std::cout << "Wrote histogram: " << histogram_file << '\n';
       }
 
       write_histogram_to_png_file(*config, "-buddhabrot.png", histogram);
